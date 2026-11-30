@@ -90,8 +90,16 @@ PanelWindow {
     property string artist: player ? player.trackArtist : ""
     property string album: player ? player.trackAlbum : ""
     property string artUrl: player ? player.trackArtUrl : ""
-    property real length: player ? player.length : 0
-    property real position: player ? player.position : 0
+    // length can briefly read 0 right after a track change; fall back to the raw MPRIS metadata
+    property real length: {
+        if (!player) return 0
+        if (player.length > 0) return player.length
+        const m = player.metadata ? Number(player.metadata["mpris:length"]) : 0
+        return m > 0 ? m / 1000000 : 0
+    }
+    property real rawPosition: player ? player.position : 0
+    // never show a position past the end (stale value from the previous track)
+    property real position: length > 0 ? Math.max(0, Math.min(rawPosition, length)) : rawPosition
     property bool playing: player ? player.isPlaying : false
     property bool lyricsMode: false
 
@@ -154,7 +162,7 @@ PanelWindow {
     property int currentLine: -1
     property string lastKey: ""
 
-    onTitleChanged: fetchLyrics()
+    onTitleChanged: { fetchLyrics(); if (player) player.positionChanged() }
     onArtistChanged: fetchLyrics()
 
     function parseLrc(lrc) {
@@ -536,7 +544,7 @@ PanelWindow {
                 }
                 Text {
                     anchors.right: parent.right; y: 22
-                    text: root.fmt(root.length)
+                    text: root.length > 0 ? root.fmt(root.length) : "-:--"
                     color: "white"; opacity: 0.6
                     font.family: Theme.fontFamily; font.pixelSize: 11
                 }
