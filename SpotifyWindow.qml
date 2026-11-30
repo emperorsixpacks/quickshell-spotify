@@ -224,13 +224,6 @@ PanelWindow {
         x: root.width - root.winW - root.baseRight
         y: root.currentTopMargin
 
-        RectangularShadow {
-            anchors.fill: shape
-            radius: shape.radius
-            blur: 28
-            spread: 2
-            color: Qt.rgba(0, 0, 0, 0.55)
-        }
 
         // rounded mask shared by the background layers
         Rectangle { id: shape; anchors.fill: parent; radius: 22; color: Theme.background }
@@ -312,6 +305,7 @@ PanelWindow {
                 width: parent.width
                 height: 24
                 Text {
+                    visible: root.winW >= 330
                     anchors.verticalCenter: parent.verticalCenter
                     text: "NOW PLAYING"
                     font.family: Theme.fontFamily
@@ -369,12 +363,12 @@ PanelWindow {
                     id: lyricToggle
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 74; height: 24; radius: 12
+                    width: root.winW < 330 ? 24 : 74; height: 24; radius: 12
                     color: root.lyricsMode ? Theme.primary : Qt.rgba(1, 1, 1, 0.1)
                     Behavior on color { ColorAnimation { duration: 200 } }
                     Text {
                         anchors.centerIn: parent
-                        text: "  Lyrics"
+                        text: root.winW < 330 ? "" : "  Lyrics"
                         font.family: "JetBrainsMono Nerd Font"
                         font.pixelSize: 11
                         color: root.lyricsMode ? Theme.background : Theme.on_background
@@ -668,21 +662,24 @@ PanelWindow {
                         anchors.leftMargin: 14; anchors.rightMargin: 8
                         spacing: 8
                         Text {
+                            visible: root.winW >= 300
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             renderType: Text.NativeRendering
                             text: root.selected.length === 0 ? "Pick up to 6 lines" : root.selected.length + " selected"
                             color: "white"; opacity: 0.8
                             font.family: Theme.fontFamily; font.pixelSize: 13
                             elide: Text.ElideRight
                         }
+                        Item { visible: root.winW < 300; Layout.fillWidth: true }
                         Rectangle {
-                            Layout.preferredWidth: 64; Layout.preferredHeight: 30; radius: 15
+                            Layout.preferredWidth: 64; Layout.minimumWidth: 64; Layout.preferredHeight: 30; radius: 15
                             color: Qt.rgba(1, 1, 1, 0.12)
                             Text { anchors.centerIn: parent; text: "Cancel"; renderType: Text.NativeRendering; color: "white"; font.family: Theme.fontFamily; font.pixelSize: 12 }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.exitShare() }
                         }
                         Rectangle {
-                            Layout.preferredWidth: 84; Layout.preferredHeight: 30; radius: 15
+                            Layout.preferredWidth: 84; Layout.minimumWidth: 84; Layout.preferredHeight: 30; radius: 15
                             color: root.selected.length > 0 ? Theme.primary : Qt.rgba(1, 1, 1, 0.14)
                             Text { anchors.centerIn: parent; text: "Preview"; renderType: Text.NativeRendering; color: root.selected.length > 0 ? Theme.background : Qt.rgba(1, 1, 1, 0.45); font.family: "Fira Sans"; font.pixelSize: 12; font.weight: Font.Bold }
                             MouseArea {
