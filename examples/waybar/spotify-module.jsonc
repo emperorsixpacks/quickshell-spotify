@@ -1,0 +1,12 @@
+// Add "custom/spotify" to one of your modules-* arrays, then merge this block into your config.
+"custom/spotify": {
+    "exec": "playerctl -p spotify -F metadata --format '{{ artist }} - {{ title }}' 2>/dev/null",
+    "format": "  {}",
+    "max-length": 38,
+    "escape": true,
+    "tooltip": false,
+    "on-click": "qs ipc call spotify toggle",
+    "on-click-middle": "playerctl -p spotify play-pause",
+    "on-scroll-up": "playerctl -p spotify next",
+    "on-scroll-down": "playerctl -p spotify previous"
+}
