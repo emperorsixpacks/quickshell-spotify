@@ -73,6 +73,7 @@ PanelWindow {
         function exportImage(copy: bool): void { root.runShare(copy) }
         function viz(): void { root.vizOn = !root.vizOn }
         function lyrics(): void { root.lyricsMode = !root.lyricsMode }
+        function theme(): void { root.artTheme = !root.artTheme }
     }
 
     // ---------- player state ----------
@@ -90,6 +91,18 @@ PanelWindow {
     property string artist: player ? player.trackArtist : ""
     property string album: player ? player.trackAlbum : ""
     property string artUrl: player ? player.trackArtUrl : ""
+    onArtUrlChanged: if (artUrl === "") artHue = "transparent"
+
+    // ---- colours taken from the cover art (falls back to the shell theme) ----
+    property bool artTheme: true
+    property color artHue: "transparent"      // dominant colour of the cover, set by the sampler
+    readonly property bool hasArtHue: artTheme && artHue.a > 0
+    property color accent: hasArtHue ? Qt.hsla(artHue.hslHue, Math.min(1, Math.max(0.45, artHue.hslSaturation)), 0.7, 1) : Theme.primary
+    property color bgCol: hasArtHue ? Qt.hsla(artHue.hslHue, Math.min(0.45, artHue.hslSaturation), 0.11, 1) : Theme.background
+    property color fg: hasArtHue ? Qt.hsla(artHue.hslHue, 0.25, 0.93, 1) : Theme.on_background
+    Behavior on accent { ColorAnimation { duration: 500 } }
+    Behavior on bgCol { ColorAnimation { duration: 500 } }
+    Behavior on fg { ColorAnimation { duration: 500 } }
     // length can briefly read 0 right after a track change; fall back to the raw MPRIS metadata
     property real length: {
         if (!player) return 0
@@ -265,7 +278,7 @@ PanelWindow {
 
 
         // rounded mask shared by the background layers
-        Rectangle { id: shape; anchors.fill: parent; radius: 22; color: Theme.background }
+        Rectangle { id: shape; anchors.fill: parent; radius: 22; color: root.bgCol }
         Rectangle { id: shapeMask; anchors.fill: parent; radius: 22; layer.enabled: true; visible: false }
 
         // backdrop: the blur is drawn larger than the card and clipped to its rounded shape,
@@ -283,6 +296,31 @@ PanelWindow {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 visible: false
+            }
+            Canvas {
+                id: sampler
+                width: 32; height: 32
+                visible: false
+                renderTarget: Canvas.Image
+                Connections { target: bgSrc; function onStatusChanged() { if (bgSrc.status === Image.Ready) sampler.requestPaint() } }
+                onPaint: {
+                    if (bgSrc.status !== Image.Ready) return
+                    const ctx = getContext("2d")
+                    ctx.clearRect(0, 0, 32, 32)
+                    ctx.drawImage(bgSrc, 0, 0, 32, 32)
+                    const d = ctx.getImageData(0, 0, 32, 32).data
+                    let r = 0, g = 0, b = 0, w = 0
+                    for (let i = 0; i < d.length; i += 4) {
+                        const R = d[i] / 255, G = d[i + 1] / 255, B = d[i + 2] / 255
+                        const mx = Math.max(R, G, B), mn = Math.min(R, G, B)
+                        const l = (mx + mn) / 2
+                        const sat = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1))
+                        // favour vivid mid-tone pixels, ignore near black / white
+                        const wt = sat * sat * (1 - Math.abs(2 * l - 1)) + 0.002
+                        r += R * wt; g += G * wt; b += B * wt; w += wt
+                    }
+                    if (w > 0) root.artHue = Qt.rgba(r / w, g / w, b / w, 1)
+                }
             }
             MultiEffect {
                 anchors.fill: parent
@@ -340,13 +378,13 @@ PanelWindow {
                 text: ""
                 font.family: "JetBrainsMono Nerd Font"
                 font.pixelSize: 56
-                color: Theme.primary
+                color: root.accent
                 opacity: 0.5
             }
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: "Nothing playing"
-                color: Theme.on_background
+                color: root.fg
                 font.family: Theme.fontFamily
                 font.pixelSize: 16
                 opacity: 0.7
@@ -376,7 +414,7 @@ PanelWindow {
                     Rectangle {
                         x: root.lyricsMode ? modeSwitch.seg : 0
                         width: modeSwitch.seg; height: 24; radius: 12
-                        color: Theme.primary
+                        color: root.accent
                         Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                     }
                     Row {
@@ -389,7 +427,7 @@ PanelWindow {
                                 font.family: root.winW < 330 ? "JetBrainsMono Nerd Font" : "Fira Sans"
                                 font.weight: Font.DemiBold
                                 font.pixelSize: 11
-                                color: root.lyricsMode ? "white" : Theme.background
+                                color: root.lyricsMode ? "white" : root.bgCol
                             }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.lyricsMode = false }
                         }
@@ -402,7 +440,7 @@ PanelWindow {
                                 font.family: root.winW < 330 ? "JetBrainsMono Nerd Font" : "Fira Sans"
                                 font.weight: Font.DemiBold
                                 font.pixelSize: 11
-                                color: root.lyricsMode ? Theme.background : "white"
+                                color: root.lyricsMode ? root.bgCol : "white"
                             }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.lyricsMode = true }
                         }
@@ -415,14 +453,14 @@ PanelWindow {
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     width: 24; height: 24; radius: 12
-                    color: root.vizOn ? Theme.primary : Qt.rgba(1, 1, 1, 0.1)
+                    color: root.vizOn ? root.accent : Qt.rgba(1, 1, 1, 0.1)
                     Behavior on color { ColorAnimation { duration: 200 } }
                     Text {
                         anchors.centerIn: parent
                         text: "\uf080"
                         font.family: "JetBrainsMono Nerd Font"
                         font.pixelSize: 12
-                        color: root.vizOn ? Theme.background : Theme.on_background
+                        color: root.vizOn ? root.bgCol : root.fg
                     }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.vizOn = !root.vizOn }
                 }
@@ -433,14 +471,14 @@ PanelWindow {
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     width: 24; height: 24; radius: 12
-                    color: root.shareMode ? Theme.primary : Qt.rgba(1, 1, 1, 0.1)
+                    color: root.shareMode ? root.accent : Qt.rgba(1, 1, 1, 0.1)
                     Behavior on color { ColorAnimation { duration: 200 } }
                     Text {
                         anchors.centerIn: parent
                         text: "\uf1e0"
                         font.family: "JetBrainsMono Nerd Font"
                         font.pixelSize: 12
-                        color: root.shareMode ? Theme.background : Theme.on_background
+                        color: root.shareMode ? root.bgCol : root.fg
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -453,7 +491,7 @@ PanelWindow {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     width: 24; height: 24; radius: 12
-                    color: root.pinned ? Theme.primary : Qt.rgba(1, 1, 1, 0.1)
+                    color: root.pinned ? root.accent : Qt.rgba(1, 1, 1, 0.1)
                     Behavior on color { ColorAnimation { duration: 200 } }
                     Text {
                         anchors.centerIn: parent
@@ -462,7 +500,7 @@ PanelWindow {
                         Behavior on rotation { NumberAnimation { duration: 200 } }
                         font.family: "JetBrainsMono Nerd Font"
                         font.pixelSize: 12
-                        color: root.pinned ? Theme.background : Theme.on_background
+                        color: root.pinned ? root.bgCol : root.fg
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -554,7 +592,7 @@ PanelWindow {
                             text: ""
                             font.family: "JetBrainsMono Nerd Font"
                             font.pixelSize: header.artSize * 0.35
-                            color: Theme.primary
+                            color: root.accent
                             opacity: 0.4
                         }
                     }
@@ -583,7 +621,7 @@ PanelWindow {
                     Text {
                         width: parent.width
                         text: root.artist
-                        color: Theme.primary
+                        color: root.accent
                         font.family: Theme.fontFamily
                         font.pixelSize: root.compact ? 12 * root.fs : 14 * root.fs
                         elide: Text.ElideRight
@@ -616,7 +654,7 @@ PanelWindow {
                         width: parent.width * progress.frac
                         height: parent.height
                         radius: parent.radius
-                        color: Theme.primary
+                        color: root.accent
                     }
                     Rectangle {
                         visible: hover.containsMouse || progress.dragging
@@ -675,7 +713,7 @@ PanelWindow {
                         text: g.glyph
                         font.family: "JetBrainsMono Nerd Font"
                         font.pixelSize: g.size
-                        color: g.active ? Theme.primary : "white"
+                        color: g.active ? root.accent : "white"
                         opacity: g.dim ? 0.3 : (g.active ? 1 : 0.8)
                     }
                     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: g.clicked() }
@@ -702,7 +740,7 @@ PanelWindow {
                         id: playBtn
                         anchors.verticalCenter: parent.verticalCenter
                         width: 60; height: 60; radius: 30
-                        color: Theme.primary
+                        color: root.accent
                         scale: pma.pressed ? 0.92 : (pma.containsMouse ? 1.06 : 1.0)
                         Behavior on scale { NumberAnimation { duration: 120 } }
                         Text {
@@ -711,7 +749,7 @@ PanelWindow {
                             text: root.playing ? "" : ""
                             font.family: "JetBrainsMono Nerd Font"
                             font.pixelSize: 22
-                            color: Theme.background
+                            color: root.bgCol
                         }
                         MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.player.togglePlaying() }
                     }
@@ -801,8 +839,8 @@ PanelWindow {
                         }
                         Rectangle {
                             Layout.preferredWidth: 84; Layout.minimumWidth: 84; Layout.preferredHeight: 30; radius: 15
-                            color: root.selected.length > 0 ? Theme.primary : Qt.rgba(1, 1, 1, 0.14)
-                            Text { anchors.centerIn: parent; text: "Preview"; renderType: Text.NativeRendering; color: root.selected.length > 0 ? Theme.background : Qt.rgba(1, 1, 1, 0.45); font.family: "Fira Sans"; font.pixelSize: 12; font.weight: Font.Bold }
+                            color: root.selected.length > 0 ? root.accent : Qt.rgba(1, 1, 1, 0.14)
+                            Text { anchors.centerIn: parent; text: "Preview"; renderType: Text.NativeRendering; color: root.selected.length > 0 ? root.bgCol : Qt.rgba(1, 1, 1, 0.45); font.family: "Fira Sans"; font.pixelSize: 12; font.weight: Font.Bold }
                             MouseArea {
                                 anchors.fill: parent
                                 enabled: root.selected.length > 0
@@ -866,10 +904,10 @@ PanelWindow {
                             anchors.margins: -8
                             anchors.leftMargin: -12; anchors.rightMargin: -12
                             radius: 12
-                            color: row.sel ? Theme.primary : "white"
+                            color: row.sel ? root.accent : "white"
                             opacity: row.sel ? 0.28 : (root.shareMode ? 0.05 : 0)
                             border.width: row.sel ? 1 : 0
-                            border.color: Theme.primary
+                            border.color: root.accent
                             Behavior on opacity { NumberAnimation { duration: 150 } }
                         }
                         Text {
@@ -902,7 +940,7 @@ PanelWindow {
 
         component Viz: Item {
             id: vz
-            property color col: Theme.primary
+            property color col: root.accent
             readonly property int n: root.vizBars.length
             readonly property real gap: 4
             readonly property real bw: Math.max(2, (width - (n - 1) * gap) / n)
@@ -930,8 +968,8 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             y: parent.height - 64
             width: gToast.implicitWidth + 28; height: 30; radius: 15
-            color: Theme.primary
-            Text { id: gToast; anchors.centerIn: parent; text: root.toast; color: Theme.background; font.family: "Fira Sans"; font.weight: Font.DemiBold; font.pixelSize: 12 }
+            color: root.accent
+            Text { id: gToast; anchors.centerIn: parent; text: root.toast; color: root.bgCol; font.family: "Fira Sans"; font.weight: Font.DemiBold; font.pixelSize: 12 }
         }
 
         // ------------------- share card (rendered to PNG) -------------------
@@ -1031,10 +1069,10 @@ PanelWindow {
                     property bool primary: false
                     signal clicked()
                     width: 96; height: 34; radius: 17
-                    color: primary ? Theme.primary : Qt.rgba(1, 1, 1, 0.14)
+                    color: primary ? root.accent : Qt.rgba(1, 1, 1, 0.14)
                     scale: pm.pressed ? 0.94 : 1
                     Behavior on scale { NumberAnimation { duration: 100 } }
-                    Text { anchors.centerIn: parent; renderType: Text.NativeRendering; text: parent.label; color: parent.primary ? Theme.background : "white"; font.family: "Fira Sans"; font.pixelSize: 13; font.weight: parent.primary ? Font.Bold : Font.DemiBold }
+                    Text { anchors.centerIn: parent; renderType: Text.NativeRendering; text: parent.label; color: parent.primary ? root.bgCol : "white"; font.family: "Fira Sans"; font.pixelSize: 13; font.weight: parent.primary ? Font.Bold : Font.DemiBold }
                     MouseArea { id: pm; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
                 }
                 Pill { label: "Back"; onClicked: root.previewOpen = false }
@@ -1047,8 +1085,8 @@ PanelWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: card.height - 96
                 width: toastText.implicitWidth + 28; height: 30; radius: 15
-                color: Theme.primary
-                Text { id: toastText; anchors.centerIn: parent; text: root.toast; color: Theme.background; font.family: "Fira Sans"; font.pixelSize: 12; font.weight: Font.Bold }
+                color: root.accent
+                Text { id: toastText; anchors.centerIn: parent; text: root.toast; color: root.bgCol; font.family: "Fira Sans"; font.pixelSize: 12; font.weight: Font.Bold }
             }
         }
 
