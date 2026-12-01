@@ -422,7 +422,7 @@ PanelWindow {
                 }
                 Rectangle {
                     id: shareBtn
-                    visible: root.lyricsMode && root.lyricsState === "ok"
+                    visible: root.lyricsState === "ok"
                     anchors.right: pinBtn.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
