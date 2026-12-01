@@ -7,7 +7,10 @@ A now-playing popup for [Quickshell](https://quickshell.org) on Hyprland (any wl
 - Album art with a blurred-cover backdrop, title, artist, seek bar, shuffle / prev / play / next / repeat
 - **Synced lyrics** from [lrclib.net](https://lrclib.net) that scroll along with the song (click a line to seek)
 - **Share a lyric as an image** – pick up to 6 lines, preview the card, copy it to the clipboard or save it to `~/Pictures/Lyrics/`
+- **Player / Lyrics switch** – the lyrics view hides the cover and gives the lyrics the whole popup
+- **Audio visualizer** – bars on the cover (or above the lyrics) driven by [cava](https://github.com/karlstav/cava); toggle it with the chart button
 - **Pin** it so it stays open across windows and workspaces
+- **Drag** it anywhere on the screen from any empty spot
 - **Resizable** from every edge and corner, with a layout that adapts (big cover → compact header → player only). Double-click an edge to reset
 - Works with any MPRIS player; prefers Spotify
 
@@ -16,6 +19,7 @@ A now-playing popup for [Quickshell](https://quickshell.org) on Hyprland (any wl
 - Quickshell ≥ 0.3 (uses `Quickshell.Services.Mpris`)
 - `playerctl` (for the waybar module)
 - `wl-clipboard` and `libnotify` (only for the share-as-image feature)
+- `cava` (only for the visualizer; `sudo dnf install cava` / `pacman -S cava`)
 - A Nerd Font (`JetBrainsMono Nerd Font`) for icons
 
 ## Install
@@ -46,6 +50,7 @@ qs ipc call spotify close
 qs ipc call spotify pin         # toggle pin
 qs ipc call spotify lyrics      # toggle the lyrics-first layout
 qs ipc call spotify share       # start picking lyric lines to share
+qs ipc call spotify viz         # toggle the audio visualizer
 qs ipc call spotify size 400 680
 ```
 
@@ -56,7 +61,8 @@ Keys inside the popup: `Esc` closes (or steps back out of share mode), `L` toggl
 ## Notes
 
 - Lyrics come from lrclib.net, looked up by artist, title, album and duration, with a search fallback. Not every song has them.
-- Position and size reset to defaults when quickshell restarts.
+- Position and size reset to defaults when quickshell restarts (double-click an edge to reset them any time).
+- The popup lives on a full-screen transparent overlay; only the card itself receives clicks, so everything else passes through.
 
 ## License
 

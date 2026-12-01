@@ -26,10 +26,9 @@ PanelWindow {
     // compact header when the user asked for lyrics, or there is not enough height for a decent cover
     readonly property bool compact: lyricsMode || (winH - 44 - 378) < 130
     readonly property real fs: Math.round(Math.max(0.85, Math.min(1.35, winW / 364)) * 20) / 20
-    implicitWidth: 760
     mask: Region { item: card }
     color: "transparent"
-    anchors { top: true; right: true; bottom: true }
+    anchors { top: true; left: true; right: true; bottom: true }
 
     // ---------- open / close ----------
     property bool isOpen: false
@@ -72,6 +71,7 @@ PanelWindow {
         function pick(i: int): void { root.toggleLine(i) }
         function preview(): void { if (root.selected.length > 0) root.previewOpen = true }
         function exportImage(copy: bool): void { root.runShare(copy) }
+        function viz(): void { root.vizOn = !root.vizOn }
         function lyrics(): void { root.lyricsMode = !root.lyricsMode }
     }
 
@@ -102,6 +102,32 @@ PanelWindow {
     property real position: length > 0 ? Math.max(0, Math.min(rawPosition, length)) : rawPosition
     property bool playing: player ? player.isPlaying : false
     property bool lyricsMode: false
+    onLyricsModeChanged: if (!lyricsMode) exitShare()
+
+    // ---------- audio visualizer (cava over PipeWire) ----------
+    property bool vizOn: false
+    property var vizBars: (new Array(24)).fill(0)
+    readonly property string cavaConfig:
+        "[general]\nbars = 24\nframerate = 30\n[input]\nmethod = pipewire\nsource = auto\n"
+      + "[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 100\n"
+      + "bar_delimiter = 59\nframe_delimiter = 10\n[smoothing]\nnoise_reduction = 70\n"
+    Process {
+        id: cava
+        running: root.vizOn && root.isOpen && root.playing
+        command: ["sh", "-c", 'cfg="${XDG_RUNTIME_DIR:-/tmp}/qs-spotify-cava.conf"; printf "%s" "$1" > "$cfg"; exec cava -p "$cfg"', "sh", root.cavaConfig]
+        stdout: SplitParser {
+            onRead: function (line) {
+                const p = line.split(";")
+                const a = []
+                for (let i = 0; i < 24; i++) a.push(parseInt(p[i]) || 0)
+                root.vizBars = a
+            }
+        }
+        onExited: function (code) {
+            root.vizBars = (new Array(24)).fill(0)
+            if (code === 127) { root.vizOn = false; root.showToast("Install cava to use the visualizer") }
+        }
+    }
 
     // ---------- sharing lyrics as an image ----------
     property bool shareMode: false
@@ -237,44 +263,66 @@ PanelWindow {
         Rectangle { id: shape; anchors.fill: parent; radius: 22; color: Theme.background }
         Rectangle { id: shapeMask; anchors.fill: parent; radius: 22; layer.enabled: true; visible: false }
 
-        // blurred cover as the backdrop
-        Image {
-            id: bgSrc
+        // backdrop: the blur is drawn larger than the card and clipped to its rounded shape,
+        // so the blur's soft edge falls outside the card and the card edge stays crisp
+        Item {
+            id: bgClip
             anchors.fill: parent
-            source: root.artUrl
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            visible: false
-        }
-        MultiEffect {
-            anchors.fill: parent
-            source: bgSrc
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 64
-            brightness: -0.38
-            saturation: 0.35
-            maskEnabled: true
-            maskSource: shapeMask
-            opacity: bgSrc.status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 600 } }
-        }
-        // darkening wash for legibility
-        Rectangle {
-            anchors.fill: parent
-            radius: 22
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.15) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.55) }
+            layer.enabled: true
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: shapeMask }
+            Image {
+                id: bgSrc
+                anchors.fill: parent
+                anchors.margins: -60
+                source: root.artUrl
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                visible: false
+            }
+            MultiEffect {
+                anchors.fill: parent
+                anchors.margins: -60
+                source: bgSrc
+                blurEnabled: true
+                blur: 1.0
+                blurMax: 64
+                brightness: -0.38
+                saturation: 0.35
+                opacity: bgSrc.status === Image.Ready ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 600 } }
+            }
+            // darkening wash for legibility
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.15) }
+                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.55) }
+                }
             }
         }
-        // hairline border
-        Rectangle {
+
+        // drag the whole card from any empty spot (buttons, lists and edges handle their own mouse)
+        MouseArea {
+            id: dragArea
             anchors.fill: parent
-            radius: 22
-            color: "transparent"
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.12)
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
+            property real gx: 0
+            property real gy: 0
+            property real sr: 0
+            property real st: 0
+            onPressed: function (m) {
+                const g = mapToItem(null, m.x, m.y)
+                gx = g.x; gy = g.y; sr = root.baseRight; st = root.baseTop
+                root.resizing = true
+            }
+            onReleased: root.resizing = false
+            onCanceled: root.resizing = false
+            onPositionChanged: function (m) {
+                if (!pressed) return
+                const g = mapToItem(null, m.x, m.y)
+                root.baseRight = Math.round(Math.max(0, Math.min(root.width - root.winW, sr - (g.x - gx))))
+                root.baseTop = Math.round(Math.max(0, Math.min(root.height - root.winH, st + (g.y - gy))))
+            }
         }
 
         // ------------------- empty state -------------------
@@ -312,19 +360,69 @@ PanelWindow {
                 id: topBar
                 width: parent.width
                 height: 24
-                Text {
-                    visible: root.winW >= 330
+                // Player / Lyrics switch
+                Rectangle {
+                    id: modeSwitch
+                    readonly property int seg: root.winW < 330 ? 34 : 64
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "NOW PLAYING"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                    font.letterSpacing: 2
-                    color: Theme.on_background
-                    opacity: 0.55
+                    width: seg * 2; height: 24; radius: 12
+                    color: Qt.rgba(1, 1, 1, 0.1)
+                    Rectangle {
+                        x: root.lyricsMode ? modeSwitch.seg : 0
+                        width: modeSwitch.seg; height: 24; radius: 12
+                        color: Theme.primary
+                        Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    }
+                    Row {
+                        Item {
+                            width: modeSwitch.seg; height: 24
+                            Text {
+                                anchors.centerIn: parent
+                                renderType: Text.NativeRendering
+                                text: root.winW < 330 ? "\uf001" : "Player"
+                                font.family: root.winW < 330 ? "JetBrainsMono Nerd Font" : "Fira Sans"
+                                font.weight: Font.DemiBold
+                                font.pixelSize: 11
+                                color: root.lyricsMode ? "white" : Theme.background
+                            }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.lyricsMode = false }
+                        }
+                        Item {
+                            width: modeSwitch.seg; height: 24
+                            Text {
+                                anchors.centerIn: parent
+                                renderType: Text.NativeRendering
+                                text: root.winW < 330 ? "\uf10d" : "Lyrics"
+                                font.family: root.winW < 330 ? "JetBrainsMono Nerd Font" : "Fira Sans"
+                                font.weight: Font.DemiBold
+                                font.pixelSize: 11
+                                color: root.lyricsMode ? Theme.background : "white"
+                            }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.lyricsMode = true }
+                        }
+                    }
+                }
+                // visualizer toggle
+                Rectangle {
+                    id: vizBtn
+                    anchors.right: shareBtn.visible ? shareBtn.left : pinBtn.left
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 24; height: 24; radius: 12
+                    color: root.vizOn ? Theme.primary : Qt.rgba(1, 1, 1, 0.1)
+                    Behavior on color { ColorAnimation { duration: 200 } }
+                    Text {
+                        anchors.centerIn: parent
+                        text: "\uf080"
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 12
+                        color: root.vizOn ? Theme.background : Theme.on_background
+                    }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.vizOn = !root.vizOn }
                 }
                 Rectangle {
                     id: shareBtn
-                    visible: root.lyricsState === "ok"
+                    visible: root.lyricsMode && root.lyricsState === "ok"
                     anchors.right: pinBtn.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
@@ -346,8 +444,7 @@ PanelWindow {
                 }
                 Rectangle {
                     id: pinBtn
-                    anchors.right: lyricToggle.left
-                    anchors.rightMargin: 8
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     width: 24; height: 24; radius: 12
                     color: root.pinned ? Theme.primary : Qt.rgba(1, 1, 1, 0.1)
@@ -367,26 +464,6 @@ PanelWindow {
                         onClicked: root.pinned = !root.pinned
                     }
                 }
-                Rectangle {
-                    id: lyricToggle
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: root.winW < 330 ? 24 : 74; height: 24; radius: 12
-                    color: root.lyricsMode ? Theme.primary : Qt.rgba(1, 1, 1, 0.1)
-                    Behavior on color { ColorAnimation { duration: 200 } }
-                    Text {
-                        anchors.centerIn: parent
-                        text: root.winW < 330 ? "" : "  Lyrics"
-                        font.family: "JetBrainsMono Nerd Font"
-                        font.pixelSize: 11
-                        color: root.lyricsMode ? Theme.background : Theme.on_background
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.lyricsMode = !root.lyricsMode
-                    }
-                }
             }
 
             // ---- header: art + title (animates between big and compact) ----
@@ -395,11 +472,11 @@ PanelWindow {
                 anchors.top: topBar.bottom
                 anchors.topMargin: 14
                 width: parent.width
-                height: root.compact ? 70 : artSize + 80
+                height: root.lyricsMode ? 46 : (root.compact ? 70 : artSize + 80)
                 Behavior on height { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
 
-                readonly property real artSize: root.compact ? 70
-                    : Math.round(Math.max(80, Math.min(content.width - 20, 380, content.height * 0.38, content.height - 378)))
+                readonly property real artSize: root.lyricsMode ? 0 : (root.compact ? 70
+                    : Math.round(Math.max(80, Math.min(content.width - 20, 380, content.height * 0.38, content.height - 378))))
 
                 Item {
                     id: artBox
@@ -407,6 +484,9 @@ PanelWindow {
                     height: header.artSize
                     x: root.compact ? 0 : (header.width - width) / 2
                     y: 0
+                    opacity: root.lyricsMode ? 0 : 1
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 250 } }
                     Behavior on width  { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
                     Behavior on height { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
                     Behavior on x      { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
@@ -415,13 +495,6 @@ PanelWindow {
                     scale: root.playing ? 1.0 : 0.94
                     Behavior on scale { NumberAnimation { duration: 500; easing.type: Easing.OutBack } }
 
-                    RectangularShadow {
-                        anchors.fill: artRect
-                        radius: artRect.radius
-                        blur: 24
-                        offset.y: 8
-                        color: Qt.rgba(0, 0, 0, 0.6)
-                    }
                     Rectangle {
                         id: artRect
                         anchors.fill: parent
@@ -446,6 +519,13 @@ PanelWindow {
                             opacity: artImg.status === Image.Ready ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 350 } }
                         }
+                        Viz {
+                            visible: root.vizOn
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            height: Math.min(64, parent.height * 0.32)
+                            col: "white"
+                        }
                         Text {
                             anchors.centerIn: parent
                             visible: artImg.status !== Image.Ready
@@ -461,9 +541,9 @@ PanelWindow {
                 Column {
                     id: meta
                     spacing: 3
-                    x: root.compact ? header.artSize + 16 : 0
-                    y: root.compact ? (header.artSize - height) / 2 : header.artSize + 18
-                    width: root.compact ? header.width - header.artSize - 16 : header.width
+                    x: root.compact ? (root.lyricsMode ? 0 : header.artSize + 16) : 0
+                    y: root.compact ? (root.lyricsMode ? 0 : (header.artSize - height) / 2) : header.artSize + 18
+                    width: root.compact ? header.width - (root.lyricsMode ? 0 : header.artSize + 16) : header.width
                     Behavior on x { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
                     Behavior on y { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
                     Behavior on width { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
@@ -633,11 +713,22 @@ PanelWindow {
                 }
             }
 
+            // ---- visualizer strip (lyrics view has no cover to draw on) ----
+            Item {
+                id: vizStrip
+                anchors.top: controls.bottom
+                width: parent.width
+                height: root.vizOn && root.lyricsMode ? 36 : 0
+                clip: true
+                Behavior on height { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                Viz { anchors.fill: parent; anchors.topMargin: 4; anchors.bottomMargin: 6 }
+            }
+
             // ---- lyrics ----
             Item {
                 id: lyricsBox
                 visible: height > 70
-                anchors.top: controls.bottom
+                anchors.top: vizStrip.bottom
                 anchors.topMargin: 8
                 anchors.bottom: parent.bottom
                 width: parent.width
@@ -786,6 +877,37 @@ PanelWindow {
             }
         }
 
+
+        component Viz: Item {
+            id: vz
+            property color col: Theme.primary
+            readonly property int n: root.vizBars.length
+            Repeater {
+                model: root.vizBars
+                Rectangle {
+                    readonly property real bw: Math.max(2, (vz.width - (vz.n - 1) * 3) / vz.n)
+                    x: index * (bw + 3)
+                    width: bw
+                    height: Math.max(3, vz.height * Math.min(1, modelData / 100))
+                    y: vz.height - height
+                    radius: Math.min(width / 2, 3)
+                    color: vz.col
+                    opacity: 0.9
+                    Behavior on height { NumberAnimation { duration: 70 } }
+                }
+            }
+        }
+
+        // brief message (e.g. "Install cava ...")
+        Rectangle {
+            z: 25
+            visible: root.toast !== "" && !root.previewOpen
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height - 64
+            width: gToast.implicitWidth + 28; height: 30; radius: 15
+            color: Theme.primary
+            Text { id: gToast; anchors.centerIn: parent; text: root.toast; color: Theme.background; font.family: "Fira Sans"; font.weight: Font.DemiBold; font.pixelSize: 12 }
+        }
 
         // ------------------- share card (rendered to PNG) -------------------
         component ShareCard: Item {
