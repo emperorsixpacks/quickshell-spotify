@@ -19,7 +19,7 @@ A now-playing popup for [Quickshell](https://quickshell.org) on Hyprland (any wl
 - Quickshell ≥ 0.3 (uses `Quickshell.Services.Mpris`)
 - `playerctl` (for the waybar module)
 - `wl-clipboard` and `libnotify` (only for the share-as-image feature)
-- `cava` (only for the visualizer; `sudo dnf install cava` / `pacman -S cava`)
+- `cava` (only for the visualizer; `sudo dnf install cava` / `pacman -S cava`). The popup uses cava's PulseAudio input, which PipeWire provides, so it works even when your cava build lacks PipeWire support (Fedora's does)
 - A Nerd Font (`JetBrainsMono Nerd Font`) for icons
 
 ## Install

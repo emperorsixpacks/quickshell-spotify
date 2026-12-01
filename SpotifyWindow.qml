@@ -111,9 +111,11 @@ PanelWindow {
     property bool vizOn: false
     property var vizBars: (new Array(24)).fill(0)
     readonly property string cavaConfig:
-        "[general]\nbars = 24\nframerate = 30\n[input]\nmethod = pipewire\nsource = auto\n"
+        "[general]\nbars = 24\nframerate = 60\nautosens = 1\nsensitivity = 140\nlower_cutoff_freq = 40\nhigher_cutoff_freq = 14000\n"
+      + "[input]\nmethod = pulse\nsource = auto\n"
       + "[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 100\n"
-      + "bar_delimiter = 59\nframe_delimiter = 10\n[smoothing]\nnoise_reduction = 70\n"
+      + "bar_delimiter = 59\nframe_delimiter = 10\n"
+      + "[smoothing]\nnoise_reduction = 55\nmonstercat = 1\nwaves = 0\n"
     Process {
         id: cava
         running: root.vizOn && root.isOpen && root.playing
@@ -523,12 +525,28 @@ PanelWindow {
                             opacity: artImg.status === Image.Ready ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 350 } }
                         }
-                        Viz {
-                            visible: root.vizOn
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                            anchors.margins: 12
-                            height: Math.min(64, parent.height * 0.32)
-                            col: "white"
+                        // visualizer: dark fade + bars, clipped to the cover's rounded corners
+                        Item {
+                            anchors.fill: parent
+                            opacity: root.vizOn ? 1 : 0
+                            visible: opacity > 0.01
+                            Behavior on opacity { NumberAnimation { duration: 250 } }
+                            layer.enabled: true
+                            layer.effect: MultiEffect { maskEnabled: true; maskSource: artMask }
+                            Rectangle {
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                height: Math.min(parent.height * 0.5, 110)
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.0) }
+                                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.72) }
+                                }
+                            }
+                            Viz {
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.bottomMargin: 12
+                                height: Math.min(56, parent.height * 0.28)
+                                col: "white"
+                            }
                         }
                         Text {
                             anchors.centerIn: parent
@@ -886,18 +904,21 @@ PanelWindow {
             id: vz
             property color col: Theme.primary
             readonly property int n: root.vizBars.length
+            readonly property real gap: 4
+            readonly property real bw: Math.max(2, (width - (n - 1) * gap) / n)
             Repeater {
                 model: root.vizBars
                 Rectangle {
-                    readonly property real bw: Math.max(2, (vz.width - (vz.n - 1) * 3) / vz.n)
-                    x: index * (bw + 3)
-                    width: bw
-                    height: Math.max(3, vz.height * Math.min(1, modelData / 100))
+                    x: index * (vz.bw + vz.gap)
+                    width: vz.bw
+                    height: Math.max(vz.bw, vz.height * Math.pow(Math.min(1, modelData / 100), 0.85))
                     y: vz.height - height
-                    radius: Math.min(width / 2, 3)
-                    color: vz.col
-                    opacity: 0.9
-                    Behavior on height { NumberAnimation { duration: 70 } }
+                    radius: width / 2
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(vz.col.r, vz.col.g, vz.col.b, 1.0) }
+                        GradientStop { position: 1.0; color: Qt.rgba(vz.col.r, vz.col.g, vz.col.b, 0.35) }
+                    }
+                    Behavior on height { NumberAnimation { duration: 55; easing.type: Easing.OutQuad } }
                 }
             }
         }
