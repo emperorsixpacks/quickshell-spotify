@@ -103,6 +103,9 @@ PanelWindow {
     property bool playing: player ? player.isPlaying : false
     property bool lyricsMode: false
     onLyricsModeChanged: if (!lyricsMode) exitShare()
+    // narrow popup: drop the Player/Lyrics switch and share button, keep the plain player
+    readonly property bool small: winW < 330
+    onSmallChanged: if (small) { lyricsMode = false; exitShare() }
 
     // ---------- audio visualizer (cava over PipeWire) ----------
     property bool vizOn: false
@@ -363,6 +366,7 @@ PanelWindow {
                 // Player / Lyrics switch
                 Rectangle {
                     id: modeSwitch
+                    visible: !root.small
                     readonly property int seg: root.winW < 330 ? 34 : 64
                     anchors.verticalCenter: parent.verticalCenter
                     width: seg * 2; height: 24; radius: 12
@@ -422,7 +426,7 @@ PanelWindow {
                 }
                 Rectangle {
                     id: shareBtn
-                    visible: root.lyricsState === "ok"
+                    visible: !root.small && root.lyricsState === "ok"
                     anchors.right: pinBtn.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
